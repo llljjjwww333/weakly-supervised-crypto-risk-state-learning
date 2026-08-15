@@ -69,7 +69,24 @@ python -m src.models.baselines.run_hmm --input_path data/labels/BTCUSDT_labels.p
 python -m src.models.main.train_main --input_path data/processed/windows/1h/BTCUSDT_win48.parquet --output_dir experiments/main/gru_btc
 ```
 
-### 5. Evaluate semantic and stability behavior
+### 5. Reproduce the BTC backbone stress test
+
+The remote runner compares GRU, TCN, Transformer, and PatchTST-style temporal
+backbones across fixed random seeds. It is an additional decision-level
+validation of risk-state semantics, not a claim of a new state-of-the-art
+benchmark or a trading strategy.
+
+```bash
+bash scripts/run_remote_3090_btc.sh
+```
+
+The runner expects the BTC window and label files described above and writes
+results under `experiments/remote_3090_btc_backbone/`. It also creates a
+return archive containing summaries, logs, and selected per-run metrics while
+excluding trained checkpoints. A CUDA-enabled PyTorch environment is
+recommended for this multi-seed run.
+
+### 6. Evaluate semantic and stability behavior
 
 ```bash
 python -m src.evaluation.evaluate_classification --input_path experiments/main/gru_btc/test_predictions.parquet --output_dir experiments/main/gru_btc/eval
@@ -86,3 +103,4 @@ python -m src.evaluation.run_bootstrap_block_sensitivity
 - large experiment output trees
 
 The repository is intended to stay focused on the code and experiment assets needed to reproduce the workflow.
+

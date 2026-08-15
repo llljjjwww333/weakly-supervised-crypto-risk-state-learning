@@ -50,12 +50,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--batch_size", type=int, default=256)
     parser.add_argument("--load_batch_size", type=int, default=1024)
-    parser.add_argument("--model_type", choices=["gru", "lstm", "tcn", "transformer", "direct"], default="gru")
+    parser.add_argument("--model_type", choices=["gru", "lstm", "tcn", "transformer", "patchtst", "direct"], default="gru")
     parser.add_argument("--hidden_dim", type=int, default=64)
     parser.add_argument("--num_layers", type=int, default=1)
     parser.add_argument("--dropout", type=float, default=0.1)
     parser.add_argument("--transformer_heads", type=int, default=4)
     parser.add_argument("--transformer_ff_dim", type=int, default=256)
+    parser.add_argument("--patch_len", type=int, default=16)
+    parser.add_argument("--patch_stride", type=int, default=8)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--weight_decay", type=float, default=1e-4)
     parser.add_argument("--continuity_weight", type=float, default=0.15)
@@ -602,6 +604,8 @@ def main() -> None:
         model_type=args.model_type,
         transformer_heads=args.transformer_heads,
         transformer_ff_dim=args.transformer_ff_dim,
+        patch_len=args.patch_len,
+        patch_stride=args.patch_stride,
     )
     device = select_device()
     print(f"Using device: {device}")
@@ -813,3 +817,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

@@ -17,6 +17,8 @@ class ModelConfig:
     model_type: str = "gru"
     transformer_heads: int = 4
     transformer_ff_dim: int = 256
+    patch_len: int = 16
+    patch_stride: int = 8
 
 
 class BullBearGRU(nn.Module):
@@ -125,6 +127,49 @@ class BullBearTransformer(nn.Module):
         return self.head(encoded[:, -1, :])
 
 
+class BullBearPatchTST(nn.Module):
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        if config.hidden_dim % config.transformer_heads != 0:
+            raise ValueError(
+                f"hidden_dim={config.hidden_dim} must be divisible by transformer_heads={config.transformer_heads}."
+            )
+        if config.patch_len <= 0 or config.patch_stride <= 0:
+            raise ValueError("patch_len and patch_stride must be positive.")
+        self.patch_len = config.patch_len
+        self.patch_stride = config.patch_stride
+        self.patch_proj = nn.Linear(config.patch_len, config.hidden_dim)
+        self.channel_embedding = nn.Embedding(config.input_dim, config.hidden_dim)
+        self.positional_encoding = SinusoidalPositionalEncoding(config.hidden_dim)
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=config.hidden_dim,
+            nhead=config.transformer_heads,
+            dim_feedforward=config.transformer_ff_dim,
+            dropout=config.dropout,
+            activation="gelu",
+            batch_first=True,
+            norm_first=True,
+        )
+        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=config.num_layers)
+        self.head = nn.Sequential(
+            nn.LayerNorm(config.hidden_dim),
+            nn.Dropout(config.dropout),
+            nn.Linear(config.hidden_dim, config.num_classes),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.size(1) < self.patch_len:
+            raise ValueError(f"Sequence length {x.size(1)} is shorter than patch_len={self.patch_len}.")
+        patches = x.transpose(1, 2).unfold(dimension=2, size=self.patch_len, step=self.patch_stride)
+        batch_size, channel_count, patch_count, _ = patches.shape
+        hidden = self.patch_proj(patches.reshape(batch_size, channel_count * patch_count, self.patch_len))
+        channel_ids = torch.arange(channel_count, device=x.device).repeat_interleave(patch_count)
+        hidden = hidden + self.channel_embedding(channel_ids).unsqueeze(0)
+        hidden = self.positional_encoding(hidden)
+        encoded = self.encoder(hidden)
+        return self.head(encoded.mean(dim=1))
+
+
 class CausalConv1d(nn.Module):
     def __init__(self, in_channels: int, out_channels: int, kernel_size: int, dilation: int) -> None:
         super().__init__()
@@ -197,6 +242,9 @@ def build_model(config: ModelConfig) -> nn.Module:
         return BullBearTCN(config)
     if config.model_type == "transformer":
         return BullBearTransformer(config)
+    if config.model_type == "patchtst":
+        return BullBearPatchTST(config)
     if config.model_type == "direct":
         return BullBearDirectClassifier(config)
     raise ValueError(f"Unsupported model_type: {config.model_type}")
+
