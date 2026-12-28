@@ -19,7 +19,8 @@ MODEL_SPECS = [
     ("logreg_postproc", "LogReg + post-proc.", "experiments/baselines/logreg_btc_postproc_match/test_predictions.parquet"),
     ("histgb_postproc", "HistGB + post-proc.", "experiments/revision/histgb_btc_postproc/test_predictions.parquet"),
     ("gru_main", "Main GRU", "experiments/main/gru_btc/test_predictions.parquet"),
-    ("tcn96", "TCN-96x4", "experiments/improved/main/tcn_btc_96x4/test_predictions.parquet"),
+    ("tcn96", "TCN-96x4", "remote_3090_btc_backbone_return/runs/tcn96_4l/seed_42/test_predictions.parquet"),
+    ("transformer_2l", "Transformer-2L", "remote_3090_btc_backbone_return/runs/transformer_2l/seed_42/test_predictions.parquet"),
 ]
 
 BLOCK_SIZES = [12, 24, 48, 72]

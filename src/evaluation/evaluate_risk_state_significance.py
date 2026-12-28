@@ -106,6 +106,95 @@ def _bootstrap_greater_p_value(
     return float(np.mean(diffs <= 0.0))
 
 
+def _rolling_state_totals(
+    values: np.ndarray,
+    state_labels: np.ndarray,
+    block_size: int,
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """Return sums and counts for every overlapping time block."""
+    sums: dict[str, np.ndarray] = {}
+    counts: dict[str, np.ndarray] = {}
+    for label in LABEL_ORDER:
+        mask = state_labels == label
+        masked_values = np.where(mask, values, 0.0)
+        value_prefix = np.concatenate(([0.0], np.cumsum(masked_values, dtype=float)))
+        count_prefix = np.concatenate(([0], np.cumsum(mask, dtype=int)))
+        sums[label] = value_prefix[block_size:] - value_prefix[:-block_size]
+        counts[label] = count_prefix[block_size:] - count_prefix[:-block_size]
+    return sums, counts
+
+
+def _block_bootstrap_state_mean_p_values(
+    values: np.ndarray,
+    state_labels: np.ndarray,
+    samples: int,
+    block_size: int,
+    rng: np.random.Generator,
+) -> dict[tuple[str, str], float]:
+    """Bootstrap directional state-mean differences on the full time axis.
+
+    Moving blocks retain the observed sequence of labels and outcomes. This is
+    preferable to filtering by state first, which would make adjacent elements
+    in a state-specific array appear temporally contiguous even when they are
+    separated by other states in the original series.
+    """
+    if samples <= 0:
+        return {pair: float("nan") for pair in EXPECTED_PAIRS}
+
+    values = np.asarray(values, dtype=float)
+    state_labels = np.asarray(state_labels)
+    valid = np.isfinite(values)
+    values = values[valid]
+    state_labels = state_labels[valid]
+    n = len(values)
+    if n == 0:
+        return {pair: float("nan") for pair in EXPECTED_PAIRS}
+
+    block_size = max(1, min(int(block_size), n))
+    full_blocks, remainder = divmod(n, block_size)
+    block_sums, block_counts = _rolling_state_totals(values, state_labels, block_size)
+
+    if full_blocks:
+        starts = rng.integers(0, n - block_size + 1, size=(samples, full_blocks))
+    else:
+        starts = np.empty((samples, 0), dtype=int)
+
+    total_sums: dict[str, np.ndarray] = {}
+    total_counts: dict[str, np.ndarray] = {}
+    for label in LABEL_ORDER:
+        total_sums[label] = block_sums[label][starts].sum(axis=1)
+        total_counts[label] = block_counts[label][starts].sum(axis=1)
+
+    if remainder:
+        rem_sums, rem_counts = _rolling_state_totals(values, state_labels, remainder)
+        rem_starts = rng.integers(0, n - remainder + 1, size=samples)
+        for label in LABEL_ORDER:
+            total_sums[label] += rem_sums[label][rem_starts]
+            total_counts[label] += rem_counts[label][rem_starts]
+
+    state_means: dict[str, np.ndarray] = {}
+    for label in LABEL_ORDER:
+        state_means[label] = np.divide(
+            total_sums[label],
+            total_counts[label],
+            out=np.full(samples, np.nan, dtype=float),
+            where=total_counts[label] > 0,
+        )
+
+    p_values: dict[tuple[str, str], float] = {}
+    for left_label, right_label in EXPECTED_PAIRS:
+        differences = state_means[left_label] - state_means[right_label]
+        differences = differences[np.isfinite(differences)]
+        if len(differences) == 0:
+            p_values[(left_label, right_label)] = float("nan")
+            continue
+        # Plus-one correction prevents zero p-values in finite resampling runs.
+        p_values[(left_label, right_label)] = float(
+            (np.count_nonzero(differences <= 0.0) + 1) / (len(differences) + 1)
+        )
+    return p_values
+
+
 def build_test_rows(
     frame: pd.DataFrame,
     alpha: float,
@@ -116,6 +205,8 @@ def build_test_rows(
     rows: list[dict[str, object]] = []
     group_cols = ["source", "period"]
     for (source, period), group in frame.groupby(group_cols, dropna=False, sort=False):
+        if "open_time" in group.columns:
+            group = group.sort_values("open_time")
         for metric in RISK_TEST_METRICS:
             state_values = {
                 label: group.loc[group["state_label"] == label, metric].dropna().to_numpy()
@@ -130,18 +221,20 @@ def build_test_rows(
             pairwise_bootstrap_p: list[float] = []
             bootstrap_key = f"{source}|{period}|{metric}".encode("utf-8")
             metric_rng = np.random.default_rng(bootstrap_seed + zlib.crc32(bootstrap_key))
+            timeline = group[["state_label", metric]].dropna(subset=[metric])
+            bootstrap_p_values = _block_bootstrap_state_mean_p_values(
+                timeline[metric].to_numpy(dtype=float),
+                timeline["state_label"].to_numpy(),
+                samples=bootstrap_samples,
+                block_size=bootstrap_block_size,
+                rng=metric_rng,
+            )
             for left_label, right_label in EXPECTED_PAIRS:
                 left_values = state_values[left_label]
                 right_values = state_values[right_label]
                 test = mannwhitneyu(left_values, right_values, alternative="greater")
                 raw_pairwise_p.append(float(test.pvalue))
-                bootstrap_p = _bootstrap_greater_p_value(
-                    left_values,
-                    right_values,
-                    samples=bootstrap_samples,
-                    block_size=bootstrap_block_size,
-                    rng=metric_rng,
-                )
+                bootstrap_p = bootstrap_p_values[(left_label, right_label)]
                 pairwise_bootstrap_p.append(bootstrap_p)
                 pairwise_rows.append(
                     {
@@ -158,6 +251,10 @@ def build_test_rows(
                 )
 
             adjusted_p = holm_adjust(raw_pairwise_p)
+            if bootstrap_samples > 0 and all(np.isfinite(pairwise_bootstrap_p)):
+                adjusted_bootstrap_p = holm_adjust(pairwise_bootstrap_p)
+            else:
+                adjusted_bootstrap_p = [float("nan")] * len(pairwise_bootstrap_p)
             pairwise_significant = []
             row: dict[str, object] = {
                 "source": source,
@@ -184,9 +281,12 @@ def build_test_rows(
                 row[f"{pair_name}_raw_p_value"] = pair["raw_p_value"]
                 row[f"{pair_name}_holm_p_value"] = adjusted_p[idx]
                 row[f"{pair_name}_significant"] = pair_sig
-                row[f"{pair_name}_bootstrap_p_value"] = pair["bootstrap_p_value"]
+                row[f"{pair_name}_bootstrap_raw_p_value"] = pair["bootstrap_p_value"]
+                row[f"{pair_name}_bootstrap_p_value"] = adjusted_bootstrap_p[idx]
                 row[f"{pair_name}_bootstrap_significant"] = bool(
-                    bootstrap_samples > 0 and float(pair["bootstrap_p_value"]) < alpha
+                    bootstrap_samples > 0
+                    and np.isfinite(adjusted_bootstrap_p[idx])
+                    and float(adjusted_bootstrap_p[idx]) < alpha
                 )
                 row[f"{pair_name}_left_mean"] = pair["left_mean"]
                 row[f"{pair_name}_right_mean"] = pair["right_mean"]

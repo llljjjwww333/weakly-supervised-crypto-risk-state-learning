@@ -16,8 +16,12 @@ data/raw/
 data/interim/
 data/processed/
 data/metadata/
+data/labels/
+data/labels_improved/
+remote_3090_btc_backbone_return/
 experiments/*
 !experiments/README.md
+!experiments/*.py
 
 # OS/editor
 .DS_Store

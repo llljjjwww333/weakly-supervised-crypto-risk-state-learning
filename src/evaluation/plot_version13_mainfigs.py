@@ -7,6 +7,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from matplotlib.lines import Line2D
+from matplotlib.ticker import PercentFormatter
 
 from src.utils.io import ensure_dir
 
@@ -39,7 +41,7 @@ STATE_LABELS = ["Bear", "Neutral", "Bull"]
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Plot the main release figures.")
+    parser = argparse.ArgumentParser(description="Plot Version13 main manuscript figures.")
     parser.add_argument("--summary_dir", default="experiments/summary")
     parser.add_argument("--output_dir", default="figures/main")
     return parser.parse_args()
@@ -48,7 +50,7 @@ def parse_args() -> argparse.Namespace:
 def _style() -> None:
     sns.set_theme(
         style="whitegrid",
-        context="notebook",
+        context="paper",
         font="DejaVu Serif",
         rc={
             "figure.titlesize": 13.0,
@@ -81,11 +83,11 @@ def _load_btc_extended(summary_dir: Path) -> pd.DataFrame:
 def plot_ranking_reversal_heatmap(summary_dir: Path, output_dir: Path) -> None:
     df = _load_btc_extended(summary_dir)
     metric_map = {
-        "Proxy-label fit": ("macro_f1", False),
-        "Path smoothness": ("switch_day", True),
-        "Risk ordering": ("risk_order_rate", False),
-        "Nominal sig-risk": ("sig_risk_rate", False),
-        "Bootstrap sig-risk": ("bootstrap_rate", False),
+        "Fit": ("macro_f1", False),
+        "Smooth": ("switch_day", True),
+        "Risk\norder": ("risk_order_rate", False),
+        "Nominal\nsig.-risk": ("sig_risk_rate", False),
+        "Bootstrap\nsig.-risk": ("bootstrap_rate", False),
     }
 
     rank_matrix = []
@@ -98,9 +100,8 @@ def plot_ranking_reversal_heatmap(summary_dir: Path, output_dir: Path) -> None:
             ascending = lower_is_better
             ranks = series.rank(method="min", ascending=ascending)
             rank_value = int(ranks.loc[row.name])
-            score_value = float(row[column])
             rank_row.append(rank_value)
-            annot_row.append(f"#{rank_value}\n{score_value:.2f}")
+            annot_row.append(f"#{rank_value}")
         rank_matrix.append(rank_row)
         annot_matrix.append(annot_row)
 
@@ -108,21 +109,24 @@ def plot_ranking_reversal_heatmap(summary_dir: Path, output_dir: Path) -> None:
     annot_df = pd.DataFrame(annot_matrix, index=heatmap_df.index, columns=heatmap_df.columns)
 
     fig, ax = plt.subplots(figsize=(9.6, 4.9))
-    fig.subplots_adjust(left=0.22, right=0.98, top=0.84, bottom=0.16)
-    sns.heatmap(
+    fig.subplots_adjust(left=0.22, right=0.95, top=0.84, bottom=0.16)
+    cmap = sns.blend_palette(["#1c3557", "#4f79a7", "#c7d8a8", "#f6f1cf"], as_cmap=True)
+    hm = sns.heatmap(
         heatmap_df,
         ax=ax,
-        cmap=sns.color_palette("YlGnBu_r", as_cmap=True),
+        cmap=cmap,
         vmin=1,
         vmax=len(heatmap_df.index),
-        cbar_kws={"label": "Rank (1 = best)"},
+        cbar_kws={"label": "Rank (lower is better)", "ticks": list(range(1, len(heatmap_df.index) + 1))},
         linewidths=1.2,
         linecolor="white",
         annot=annot_df,
         fmt="",
-        annot_kws={"fontsize": 8.6, "ha": "center", "va": "center"},
+        annot_kws={"fontsize": 10.2, "ha": "center", "va": "center", "fontweight": "bold"},
     )
-    ax.set_title("BTC extended pool: ranking reverses across evaluation axes")
+    for text in hm.texts:
+        value = int(text.get_text().replace("#", ""))
+        text.set_color("white" if value <= 2 else "#24384d")
     ax.set_xlabel("")
     ax.set_ylabel("")
     ax.tick_params(axis="x", rotation=0)
@@ -198,7 +202,6 @@ def plot_semantics_multipanel(summary_dir: Path, output_dir: Path) -> None:
             ax.set_xlabel("")
             ax.tick_params(length=0)
 
-    fig.suptitle("Return semantics drift, but risk semantics remain ordered", y=0.96)
     fig.savefig(output_dir / "fig4_return_unstable_vs_risk_stable.pdf", dpi=300, bbox_inches="tight")
     fig.savefig(output_dir / "fig4_return_unstable_vs_risk_stable.png", dpi=220, bbox_inches="tight")
     plt.close(fig)
@@ -235,7 +238,6 @@ def plot_block_size_slopegraph(summary_dir: Path, output_dir: Path) -> None:
     ax.set_xticklabels(x_labels)
     ax.set_ylabel("Significant risk-layering rate")
     ax.set_xlabel("Significance criterion")
-    ax.set_title("BTCUSDT: significance shrinks under longer bootstrap blocks")
     ax.grid(axis="y", linewidth=0.6, alpha=0.30)
     ax.grid(axis="x", linewidth=0.4, alpha=0.10)
     ax.spines["top"].set_visible(False)
@@ -325,70 +327,93 @@ def plot_drawdown_dumbbell(summary_dir: Path, output_dir: Path) -> None:
     df = manifest.loc[manifest["experiment_group"] == "drawdown_deconfounding", ["experiment_id", "model", "macro_f1", "sig_risk_rate"]].copy()
 
     rows = [
-        ("LogReg feature-side", df.loc[df["experiment_id"] == "btc_logreg_no_drawdown_feature", "macro_f1"].iloc[0], df.loc[df["experiment_id"] == "btc_logreg_no_drawdown_feature", "sig_risk_rate"].iloc[0], 0.769738, 15 / 21),
-        ("Main GRU feature-side", df.loc[df["experiment_id"] == "btc_gru_no_drawdown_feature", "macro_f1"].iloc[0], df.loc[df["experiment_id"] == "btc_gru_no_drawdown_feature", "sig_risk_rate"].iloc[0], 0.665132, 16 / 21),
-        ("LogReg label-side", df.loc[df["experiment_id"] == "btc_logreg_no_drawdown_rule", "macro_f1"].iloc[0], df.loc[df["experiment_id"] == "btc_logreg_no_drawdown_rule", "sig_risk_rate"].iloc[0], 0.769738, 15 / 21),
-        ("Main GRU label-side", df.loc[df["experiment_id"] == "btc_gru_no_drawdown_rule", "macro_f1"].iloc[0], df.loc[df["experiment_id"] == "btc_gru_no_drawdown_rule", "sig_risk_rate"].iloc[0], 0.665132, 16 / 21),
+        ("LogReg", "Default", 0.769738, 15 / 21),
+        ("GRU", "Default", 0.665132, 16 / 21),
+        ("LogReg", "No drawdown feature", df.loc[df["experiment_id"] == "btc_logreg_no_drawdown_feature", "macro_f1"].iloc[0], df.loc[df["experiment_id"] == "btc_logreg_no_drawdown_feature", "sig_risk_rate"].iloc[0]),
+        ("GRU", "No drawdown feature", df.loc[df["experiment_id"] == "btc_gru_no_drawdown_feature", "macro_f1"].iloc[0], df.loc[df["experiment_id"] == "btc_gru_no_drawdown_feature", "sig_risk_rate"].iloc[0]),
+        ("LogReg", "No drawdown rule", df.loc[df["experiment_id"] == "btc_logreg_no_drawdown_rule", "macro_f1"].iloc[0], df.loc[df["experiment_id"] == "btc_logreg_no_drawdown_rule", "sig_risk_rate"].iloc[0]),
+        ("GRU", "No drawdown rule", df.loc[df["experiment_id"] == "btc_gru_no_drawdown_rule", "macro_f1"].iloc[0], df.loc[df["experiment_id"] == "btc_gru_no_drawdown_rule", "sig_risk_rate"].iloc[0]),
     ]
-    plot_df = pd.DataFrame(rows, columns=["case", "perturbed_macro_f1", "perturbed_sig_risk", "default_macro_f1", "default_sig_risk"])
-    plot_df = plot_df.iloc[::-1].reset_index(drop=True)
+    plot_df = pd.DataFrame(rows, columns=["family", "variant", "macro_f1", "sig_risk_rate"])
 
-    display_labels = [
-        "GRU - no rule",
-        "LogReg - no rule",
-        "GRU - no feature",
-        "LogReg - no feature",
+    colors = {
+        "Default": "#1F1F1F",
+        "No drawdown feature": "#4C78A8",
+        "No drawdown rule": "#C44E52",
+    }
+    markers = {"LogReg": "o", "GRU": "D"}
+
+    fig, ax = plt.subplots(figsize=(8.8, 5.6))
+    fig.subplots_adjust(left=0.10, right=0.97, top=0.84, bottom=0.26)
+    ax.set_facecolor("#FCFCF8")
+
+    for family in ["LogReg", "GRU"]:
+        subset = plot_df.loc[plot_df["family"] == family].set_index("variant")
+        default_x = float(subset.loc["Default", "macro_f1"])
+        default_y = float(subset.loc["Default", "sig_risk_rate"])
+
+        for variant in ["No drawdown feature", "No drawdown rule"]:
+            x = float(subset.loc[variant, "macro_f1"])
+            y = float(subset.loc[variant, "sig_risk_rate"])
+            ax.annotate(
+                "",
+                xy=(x, y),
+                xytext=(default_x, default_y),
+                arrowprops={
+                    "arrowstyle": "-|>",
+                    "lw": 1.9,
+                    "color": colors[variant],
+                    "alpha": 0.78,
+                    "shrinkA": 7,
+                    "shrinkB": 7,
+                },
+                zorder=1,
+            )
+
+        for variant in ["Default", "No drawdown feature", "No drawdown rule"]:
+            row = subset.loc[variant]
+            ax.scatter(
+                float(row["macro_f1"]),
+                float(row["sig_risk_rate"]),
+                s=86,
+                marker=markers[family],
+                color=colors[variant],
+                edgecolor="white",
+                linewidth=0.9,
+                zorder=3,
+            )
+
+        ax.text(
+            default_x + (0.006 if family == "LogReg" else -0.006),
+            default_y + (0.018 if family == "LogReg" else -0.030),
+            family,
+            fontsize=9.2,
+            color="#2a2a2a",
+            ha="left" if family == "LogReg" else "right",
+            va="center",
+        )
+
+    ax.set_xlim(0.60, 0.89)
+    ax.set_ylim(0.10, 0.82)
+    ax.set_xlabel("Macro-F1")
+    ax.set_ylabel("Significant risk-layering rate")
+    ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+    ax.grid(linewidth=0.6, alpha=0.30)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    variant_handles = [
+        Line2D([0], [0], marker="o", color="none", markerfacecolor=colors["Default"], markeredgecolor="white", markersize=7.5, label="Default"),
+        Line2D([0], [0], marker="o", color="none", markerfacecolor=colors["No drawdown feature"], markeredgecolor="white", markersize=7.5, label="No drawdown feature"),
+        Line2D([0], [0], marker="o", color="none", markerfacecolor=colors["No drawdown rule"], markeredgecolor="white", markersize=7.5, label="No drawdown rule"),
     ]
-
-    fig, axes = plt.subplots(
-        1,
-        3,
-        figsize=(11.6, 5.0),
-        gridspec_kw={"width_ratios": [1.15, 2.45, 2.45]},
-        sharey=False,
-    )
-    label_ax, metric_ax1, metric_ax2 = axes
-    fig.subplots_adjust(left=0.06, right=0.98, top=0.84, bottom=0.18, wspace=0.06)
-
-    metric_specs = [
-        ("default_macro_f1", "perturbed_macro_f1", "Macro-F1", metric_ax1, (0.55, 0.92)),
-        ("default_sig_risk", "perturbed_sig_risk", "Significant risk-layering rate", metric_ax2, (0.10, 0.82)),
+    family_handles = [
+        Line2D([0], [0], marker=markers["LogReg"], color="#6a6a6a", linestyle="", markerfacecolor="white", markeredgecolor="#6a6a6a", markersize=7.5, label="LogReg"),
+        Line2D([0], [0], marker=markers["GRU"], color="#6a6a6a", linestyle="", markerfacecolor="white", markeredgecolor="#6a6a6a", markersize=7.5, label="GRU"),
     ]
-
-    label_ax.set_xlim(0.38, 1.0)
-    label_ax.set_ylim(-0.5, len(plot_df) - 0.5)
-    label_ax.axis("off")
-    for idx, (_, row) in enumerate(plot_df.iterrows()):
-        label_ax.text(0.98, idx, display_labels[idx], fontsize=9.3, color="#333333", va="center", ha="right")
-
-    for left_col, right_col, title, ax, xlim in metric_specs:
-        for idx, row in plot_df.iterrows():
-            color = "#C44E52" if "label-side" in row["case"] else "#4C78A8"
-            ax.plot([row[left_col], row[right_col]], [idx, idx], color="#B8B8B0", linewidth=2.2, zorder=1)
-            ax.scatter(row[left_col], idx, s=58, color="#1F1F1F", edgecolor="white", linewidth=0.8, zorder=3)
-            ax.scatter(row[right_col], idx, s=58, color=color, edgecolor="white", linewidth=0.8, zorder=3)
-        ax.set_title(title)
-        ax.set_xlim(*xlim)
-        ax.set_ylim(-0.5, len(plot_df) - 0.5)
-        ax.grid(axis="x", linewidth=0.6, alpha=0.28)
-        ax.grid(axis="y", visible=False)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.set_yticks(range(len(plot_df)))
-        ax.set_yticklabels([])
-        ax.tick_params(axis="y", length=0, labelleft=False)
-
-    metric_ax1.set_ylabel("")
-    metric_ax2.tick_params(axis="y", left=False, labelleft=False)
-
-    handles = [
-        plt.Line2D([0], [0], marker="o", color="none", markerfacecolor="#1F1F1F", markeredgecolor="white", markersize=7, label="Default rule"),
-        plt.Line2D([0], [0], marker="o", color="none", markerfacecolor="#4C78A8", markeredgecolor="white", markersize=7, label="No drawdown feature"),
-        plt.Line2D([0], [0], marker="o", color="none", markerfacecolor="#C44E52", markeredgecolor="white", markersize=7, label="No drawdown filter"),
-    ]
-    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False)
-    fig.suptitle("Drawdown deconfounding: label fit can rise while semantic validity collapses", y=0.97)
-
+    legend1 = ax.legend(handles=variant_handles, loc="upper left", frameon=False, ncol=3, bbox_to_anchor=(0.00, -0.18))
+    ax.add_artist(legend1)
+    ax.legend(handles=family_handles, loc="upper right", frameon=False, ncol=2, bbox_to_anchor=(1.00, -0.18))
     fig.savefig(output_dir / "fig7_drawdown_deconfounding_dumbbell.pdf", dpi=300, bbox_inches="tight")
     fig.savefig(output_dir / "fig7_drawdown_deconfounding_dumbbell.png", dpi=220, bbox_inches="tight")
     plt.close(fig)

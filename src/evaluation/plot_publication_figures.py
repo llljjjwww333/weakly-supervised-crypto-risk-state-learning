@@ -54,6 +54,7 @@ TEMPORAL_MARKERS = {
     "TCN-128x3": "^",
     "TCN-96x4": "^",
     "Transformer-2L": "P",
+    "PatchTST-2L": "P",
 }
 
 
@@ -107,6 +108,20 @@ def load_temporal_backbone_df(summary_dir: Path) -> pd.DataFrame:
             "avg_state_duration_bars": float(stability["avg_state_duration_bars"]),
         }
         df = pd.concat([df, pd.DataFrame([transformer_row])], ignore_index=True)
+    patchtst_path = summary_dir / "btc_patchtst_seed42_summary.csv"
+    if patchtst_path.exists():
+        patchtst = _read_single_row(patchtst_path)
+        patchtst_row = {
+            "model": "PatchTST-2L",
+            "macro_f1": float(patchtst["macro_f1"]),
+            "balanced_accuracy": float(patchtst["balanced_accuracy"]),
+            "bull_f1": float(patchtst["bull_f1"]),
+            "bear_f1": float(patchtst["bear_f1"]),
+            "transitions": int(patchtst["transitions"]),
+            "daily_switch_rate": float(patchtst["daily_switch_rate"]),
+            "avg_state_duration_bars": float(patchtst["avg_state_duration_bars"]),
+        }
+        df = pd.concat([df, pd.DataFrame([patchtst_row])], ignore_index=True)
     df.to_csv(summary_dir / "btc_temporal_backbone_comparison_with_transformer.csv", index=False)
     return df
 
@@ -206,6 +221,15 @@ def load_extended_tradeoff_df(summary_dir: Path) -> pd.DataFrame:
 
 def plot_temporal_backbone(summary_dir: Path, output_dir: Path) -> None:
     df = load_temporal_backbone_df(summary_dir)
+    fig2_palette = {
+        "GRU": "#4C6A9A",
+        "LSTM": "#7BA7A8",
+        "TCN-64x3": "#C7A86B",
+        "TCN-128x3": "#A98C62",
+        "TCN-96x4": "#6E9F72",
+        "Transformer-2L": "#8D79A8",
+        "PatchTST-2L": "#A16C88",
+    }
 
     fig, ax = plt.subplots(figsize=(9.0, 5.2))
     fig.subplots_adjust(left=0.10, right=0.96, top=0.84, bottom=0.18)
@@ -216,6 +240,7 @@ def plot_temporal_backbone(summary_dir: Path, output_dir: Path) -> None:
         "LSTM": (0.004, 0.0012),
         "TCN-96x4": (0.007, 0.0020),
         "Transformer-2L": (0.006, -0.0022),
+        "PatchTST-2L": (0.006, -0.0040),
     }
     size_scale = 5.2
 
@@ -232,9 +257,9 @@ def plot_temporal_backbone(summary_dir: Path, output_dir: Path) -> None:
     ax.plot(
         tcn_df["daily_switch_rate"],
         tcn_df["macro_f1"],
-        color="#D4831F",
-        linewidth=1.4,
-        alpha=0.55,
+        color="#A48C65",
+        linewidth=1.1,
+        alpha=0.45,
         linestyle=(0, (3.2, 2.2)),
         zorder=1,
     )
@@ -245,11 +270,11 @@ def plot_temporal_backbone(summary_dir: Path, output_dir: Path) -> None:
             row["daily_switch_rate"],
             row["macro_f1"],
             s=70 + row["avg_state_duration_bars"] * size_scale,
-            color=MODEL_PALETTE.get(model, "#6b6b6b"),
+            color=fig2_palette.get(model, "#7a7a7a"),
             marker=TEMPORAL_MARKERS.get(model, "o"),
-            edgecolor="white",
-            linewidth=1.2,
-            alpha=0.96,
+            edgecolor="#f7f7f7",
+            linewidth=1.0,
+            alpha=0.94,
             zorder=3,
         )
         if model in {"TCN-64x3", "TCN-128x3"}:
@@ -267,7 +292,7 @@ def plot_temporal_backbone(summary_dir: Path, output_dir: Path) -> None:
                 ha="left",
                 color="#1f1f1f",
                 bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 0.15},
-                arrowprops={"arrowstyle": "-", "lw": 0.8, "color": "#6a6a6a"},
+                arrowprops={"arrowstyle": "-", "lw": 0.7, "color": "#757575", "alpha": 0.8},
             )
         else:
             ax.text(
@@ -293,25 +318,25 @@ def plot_temporal_backbone(summary_dir: Path, output_dir: Path) -> None:
         "better proxy-label fit",
         xy=(xmin + 0.005, ymax - 0.006),
         xytext=(xmin + 0.005, ymax - 0.020),
-        arrowprops={"arrowstyle": "-|>", "lw": 0.9, "color": "#5B6C8E"},
-        fontsize=8.6,
-        color="#4A5870",
+        arrowprops={"arrowstyle": "-|>", "lw": 0.65, "color": "#70809A", "alpha": 0.65, "mutation_scale": 9},
+        fontsize=8.4,
+        color="#5A6880",
         ha="left",
     )
     ax.annotate(
         "smoother path",
         xy=(xmin + 0.010, ymin + 0.006),
         xytext=(xmin + 0.080, ymin + 0.006),
-        arrowprops={"arrowstyle": "-|>", "lw": 0.9, "color": "#5B6C8E"},
-        fontsize=8.6,
-        color="#4A5870",
+        arrowprops={"arrowstyle": "-|>", "lw": 0.65, "color": "#70809A", "alpha": 0.65, "mutation_scale": 9},
+        fontsize=8.4,
+        color="#5A6880",
         va="center",
     )
 
     family_handles = [
-        Line2D([0], [0], marker="D", color="none", markerfacecolor=MODEL_PALETTE["GRU"], markeredgecolor="white", markersize=8, label="RNN"),
-        Line2D([0], [0], marker="^", color="none", markerfacecolor=MODEL_PALETTE["TCN-96x4"], markeredgecolor="white", markersize=8, label="TCN"),
-        Line2D([0], [0], marker="P", color="none", markerfacecolor=MODEL_PALETTE["Transformer-2L"], markeredgecolor="white", markersize=8, label="Transformer"),
+        Line2D([0], [0], marker="D", color="none", markerfacecolor="#808080", markeredgecolor="#f7f7f7", markersize=8, label="RNN"),
+        Line2D([0], [0], marker="^", color="none", markerfacecolor="#808080", markeredgecolor="#f7f7f7", markersize=8, label="TCN"),
+        Line2D([0], [0], marker="P", color="none", markerfacecolor="#808080", markeredgecolor="#f7f7f7", markersize=8, label="Transformer"),
     ]
     legend = ax.legend(
         handles=family_handles,
@@ -325,26 +350,6 @@ def plot_temporal_backbone(summary_dir: Path, output_dir: Path) -> None:
     legend.get_frame().set_facecolor("white")
     legend.get_frame().set_edgecolor("#d6d6d6")
     legend.get_frame().set_alpha(0.94)
-    tcn_rows = (
-        df.loc[df["model"].isin(["TCN-64x3", "TCN-128x3", "TCN-96x4"]), ["model", "macro_f1", "daily_switch_rate", "avg_state_duration_bars"]]
-        .copy()
-        .set_index("model")
-        .loc[["TCN-64x3", "TCN-128x3", "TCN-96x4"]]
-    )
-    inset_lines = ["TCN variants", "F1 / sw.day / dur."]
-    for model, row in tcn_rows.iterrows():
-        inset_lines.append(f"{model}: {row['macro_f1']:.3f} / {row['daily_switch_rate']:.3f} / {row['avg_state_duration_bars']:.0f} h")
-    ax.text(
-        0.02,
-        0.18,
-        "\n".join(inset_lines),
-        transform=ax.transAxes,
-        ha="left",
-        va="bottom",
-        fontsize=8.1,
-        color="#2a2a2a",
-        bbox={"facecolor": "white", "edgecolor": "#d6d6d6", "boxstyle": "round,pad=0.28", "alpha": 0.96},
-    )
     fig.savefig(output_dir / "btc_temporal_backbone_comparison_extended.pdf", dpi=260, bbox_inches="tight")
     fig.savefig(output_dir / "btc_temporal_backbone_comparison_extended.png", dpi=220, bbox_inches="tight")
     plt.close(fig)
